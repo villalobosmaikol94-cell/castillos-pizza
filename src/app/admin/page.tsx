@@ -11,6 +11,9 @@ import InventoryExpensesManager from '@/components/InventoryAndExpensesManager';
 import StaffAndInvoicesManager from '@/components/StaffAndInvoicesManager';
 import EventsAdminManager from '@/components/EventsAdminManager';
 import TableQRGenerator from '@/components/QrTablesGenerator';
+import AdminTerceros from '@/components/AdminTerceros';
+import AdminInformes from '@/components/AdminInformes';
+
 import {
   Lock,
   ArrowLeft,
@@ -32,6 +35,9 @@ import {
   RotateCcw,
   Camera,
 Upload,
+UserCheck,
+FileSpreadsheet,
+
 
 } from 'lucide-react';
 
@@ -43,7 +49,11 @@ type AdminTab =
   | 'INVENTARIO'
   | 'PERSONAL'
   | 'EVENTOS'
-  | 'QR';
+   | 'QR'
+  | 'TERCEROS'
+  | 'INFORMES';
+
+  
 
 export default function AdminSecretPage() {
   const [unlocked, setUnlocked] = useState(false);
@@ -439,6 +449,30 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
               <QrCode className="h-3.5 w-3.5" />
               <span>Códigos QR</span>
             </button>
+                        <button
+              onClick={() => setActiveTab('TERCEROS')}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition-all ${
+                activeTab === 'TERCEROS'
+                  ? 'bg-[#FACC15] text-gray-900 shadow-2xs'
+                  : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              <UserCheck className="h-3.5 w-3.5" />
+              <span>Terceros / Clientes</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('INFORMES')}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition-all ${
+                activeTab === 'INFORMES'
+                  ? 'bg-[#FACC15] text-gray-900 shadow-2xs'
+                  : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              <span>Informes y Facturas</span>
+            </button>
+
           </nav>
         </div>
       </header>
@@ -730,6 +764,9 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
             </div>
           </div>
         )}
+                {activeTab === 'TERCEROS' && <AdminTerceros />}
+        {activeTab === 'INFORMES' && <AdminInformes />}
+
       </main>
     </div>
   );

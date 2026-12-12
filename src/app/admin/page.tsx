@@ -13,7 +13,6 @@ import EventsAdminManager from '@/components/EventsAdminManager';
 import TableQRGenerator from '@/components/QrTablesGenerator';
 import AdminTerceros from '@/components/AdminTerceros';
 import AdminInformes from '@/components/AdminInformes';
-
 import {
   Lock,
   ArrowLeft,
@@ -34,11 +33,9 @@ import {
   Search,
   RotateCcw,
   Camera,
-Upload,
-UserCheck,
-FileSpreadsheet,
-
-
+  Upload,
+  UserCheck,
+  FileSpreadsheet,
 } from 'lucide-react';
 
 const MASTER_ADMIN_PIN = '1989';
@@ -49,11 +46,49 @@ type AdminTab =
   | 'INVENTARIO'
   | 'PERSONAL'
   | 'EVENTOS'
-   | 'QR'
+  | 'QR'
   | 'TERCEROS'
   | 'INFORMES';
 
-  
+function mergeMenuWithOverrides(rows: Record<string, unknown>[]): Product[] {
+  const overridesMap = new Map(
+    rows.map((row) => [String(row.product_id), row])
+  );
+
+  const mergedBase = MENU_PRODUCTS.map((baseItem) => {
+    const ov = overridesMap.get(baseItem.id);
+    if (!ov) return baseItem;
+    overridesMap.delete(baseItem.id);
+    const custom = (ov.custom_data as Record<string, unknown>) || {};
+    return {
+      ...baseItem,
+      name: String(custom.name || baseItem.name),
+      description: String(custom.description || baseItem.description),
+      price: Number(ov.price ?? baseItem.price),
+      available: ov.available !== false,
+      imageUrl: ov.image_url ? String(ov.image_url) : baseItem.imageUrl,
+    };
+  });
+
+  const customItems: Product[] = Array.from(overridesMap.values()).map(
+    (row) => {
+      const custom = (row.custom_data as Record<string, unknown>) || {};
+      return {
+        id: String(row.product_id),
+        name: String(custom.name || 'Producto'),
+        description: String(custom.description || ''),
+        price: Number(row.price ?? 0),
+        category: (custom.category as MenuCategory) || 'Pizza',
+        station: (custom.station as 'COCINA' | 'BARRA') || 'COCINA',
+        popular: Boolean(custom.popular),
+        available: row.available !== false,
+        imageUrl: row.image_url ? String(row.image_url) : undefined,
+      };
+    }
+  );
+
+  return [...customItems, ...mergedBase];
+}
 
 export default function AdminSecretPage() {
   const [unlocked, setUnlocked] = useState(false);
@@ -77,29 +112,30 @@ export default function AdminSecretPage() {
   const [editDesc, setEditDesc] = useState('');
   const [editAvailable, setEditAvailable] = useState(true);
   const [newImageUrl, setNewImageUrl] = useState('');
-const [editImageUrl, setEditImageUrl] = useState('');
-const [uploadingDishPhoto, setUploadingDishPhoto] = useState(false);
+  const [editImageUrl, setEditImageUrl] = useState('');
+  const [uploadingDishPhoto, setUploadingDishPhoto] = useState(false);
+  const uploadProductPhoto = async (file: File): Promise<string | null> => {
+    if (!supabase) return null;
+    setUploadingDishPhoto(true);
+    try {
+      const ext = file.name.split('.').pop() || 'jpg';
+      const fileName = `dish-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+      const { error: upErr } = await supabase.storage
+        .from('menu-photos')
+        .upload(fileName, file, { cacheControl: '3600', upsert: true });
 
-const uploadProductPhoto = async (file: File): Promise<string | null> => {
-  if (!supabase) return null;
-  setUploadingDishPhoto(true);
-  try {
-    const ext = file.name.split('.').pop() || 'jpg';
-    const fileName = `dish-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
-    const { error: upErr } = await supabase.storage
-      .from('menu-photos')
-      .upload(fileName, file, { cacheControl: '3600', upsert: false });
-
-    if (upErr) {
-      alert(`Error subiendo foto: ${upErr.message}`);
-      return null;
+      if (upErr) {
+        alert(`Error subiendo foto: ${upErr.message}`);
+        return null;
+      }
+      const { data } = supabase.storage
+        .from('menu-photos')
+        .getPublicUrl(fileName);
+      return data.publicUrl;
+    } finally {
+      setUploadingDishPhoto(false);
     }
-    const { data } = supabase.storage.from('menu-photos').getPublicUrl(fileName);
-    return data.publicUrl;
-  } finally {
-    setUploadingDishPhoto(false);
-  }
-};
+  };
 
   const handleUnlock = (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,6 +147,12 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
     }
   };
 
+  const syncMenuChanges = async (updatedList: Product[]) => {
+    setItems(updatedList);
+    localStorage.setItem('castillos_custom_menu', JSON.stringify(updatedList));
+    window.dispatchEvent(new Event('castillos_menu_updated'));
+  };
+
   useEffect(() => {
     if (!unlocked) return;
 
@@ -118,22 +160,14 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
       if (supabase) {
         const { data, error: fetchError } = await supabase
           .from('menu_overrides')
-          .select('*')
-          .order('created_at', { ascending: true });
+          .select('*');
 
         if (!fetchError && data && data.length > 0) {
-          const mapped: Product[] = data.map((row) => ({
-            id: String(row.id),
-            name: String(row.name),
-            description: String(row.description || ''),
-            price: Number(row.base_price || row.price || 0),
-            category: row.category as MenuCategory,
-            station: (row.station as 'COCINA' | 'BARRA') || 'COCINA',
-            popular: Boolean(row.popular),
-            available: row.available !== false,
-            options: row.options || undefined,
-          }));
-          setItems(mapped);
+          const merged = mergeMenuWithOverrides(
+            data as Record<string, unknown>[]
+          );
+          setItems(merged);
+          localStorage.setItem('castillos_custom_menu', JSON.stringify(merged));
           return;
         }
       }
@@ -143,17 +177,13 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
         try {
           setItems(JSON.parse(saved) as Product[]);
         } catch {
-          setItems([]);
+          setItems(MENU_PRODUCTS);
         }
       }
     };
 
     loadMenu();
   }, [unlocked]);
-  const syncMenuChanges = async (updatedList: Product[]) => {
-   setItems(MENU_PRODUCTS);
-    localStorage.setItem('castillos_custom_menu', JSON.stringify(updatedList));
-  };
 
   const handleAddDish = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,23 +199,28 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
       station: newStation,
       available: true,
       imageUrl: newImageUrl || undefined,
-
     };
 
     if (supabase) {
-      await supabase.from('menu_overrides').insert([
-        {
-          id: newItem.id,
-          name: newItem.name,
-          description: newItem.description,
-          base_price: newItem.price,
-          category: newItem.category,
-          station: newItem.station,
-          available: true,
-          image_url: newImageUrl || null,
-
-        },
-      ]);
+      const { error: insErr } = await supabase.from('menu_overrides').upsert(
+        [
+          {
+            product_id: newItem.id,
+            price: newItem.price,
+            available: true,
+            image_url: newImageUrl || null,
+            custom_data: {
+              name: newItem.name,
+              description: newItem.description,
+              category: newItem.category,
+              station: newItem.station,
+              popular: false,
+            },
+          },
+        ],
+        { onConflict: 'product_id' }
+      );
+      if (insErr) alert(`Error guardando plato: ${insErr.message}`);
     }
 
     await syncMenuChanges([newItem, ...items]);
@@ -193,7 +228,6 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
     setNewPrice('');
     setNewDesc('');
     setNewImageUrl('');
-
   };
 
   const startEditing = (item: Product) => {
@@ -203,7 +237,6 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
     setEditDesc(item.description);
     setEditAvailable(item.available !== false);
     setEditImageUrl(item.imageUrl || '');
-
   };
 
   const saveEdit = async (id: string) => {
@@ -218,33 +251,30 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
             imageUrl: editImageUrl || undefined,
           }
         : item
-        
     );
 
-if (supabase) {
-  const editedProduct = updated.find((p) => p.id === id);
-  const { error } = await supabase.from('menu_overrides').upsert(
-    [
-      {
-        product_id: id,
-        price: Number(editPrice),
-        available: editAvailable,
-        image_url: editImageUrl || null,
-        custom_data: {
-          name: editName.trim(),
-          description: editDesc.trim(),
-          category: editedProduct?.category || 'Pizza',
-          station: editedProduct?.station || 'COCINA',
-          popular: Boolean(editedProduct?.popular),
-        },
-      },
-    ],
-    { onConflict: 'product_id' }
-  );
-  if (error) alert(`Error al guardar en nube: ${error.message}`);
-}
-
-
+    if (supabase) {
+      const editedProduct = updated.find((p) => p.id === id);
+      const { error: upErr } = await supabase.from('menu_overrides').upsert(
+        [
+          {
+            product_id: id,
+            price: Number(editPrice) || editedProduct?.price || 0,
+            available: editAvailable,
+            image_url: editImageUrl || null,
+            custom_data: {
+              name: editName.trim() || editedProduct?.name || '',
+              description: editDesc.trim(),
+              category: editedProduct?.category || 'Pizza',
+              station: editedProduct?.station || 'COCINA',
+              popular: Boolean(editedProduct?.popular),
+            },
+          },
+        ],
+        { onConflict: 'product_id' }
+      );
+      if (upErr) alert(`Error al guardar en nube: ${upErr.message}`);
+    }
 
     await syncMenuChanges(updated);
     setEditingId(null);
@@ -253,7 +283,7 @@ if (supabase) {
   const handleDeleteDish = async (id: string) => {
     if (!confirm('¿Eliminar este producto de la carta?')) return;
     if (supabase) {
-      await supabase.from('menu_overrides').delete().eq('id', id);
+      await supabase.from('menu_overrides').delete().eq('product_id', id);
     }
     await syncMenuChanges(items.filter((i) => i.id !== id));
   };
@@ -262,26 +292,16 @@ if (supabase) {
     if (!supabase) return;
     const { data, error: fetchError } = await supabase
       .from('menu_overrides')
-      .select('*')
-      .order('created_at', { ascending: true });
+      .select('*');
 
     if (!fetchError && data) {
-      const mapped: Product[] = data.map((row) => ({
-        id: String(row.id),
-        name: String(row.name),
-        description: String(row.description || ''),
-        price: Number(row.base_price || row.price || 0),
-        category: row.category as MenuCategory,
-        station: (row.station as 'COCINA' | 'BARRA') || 'COCINA',
-        popular: Boolean(row.popular),
-        available: row.available !== false,
-        options: row.options || undefined,
-        imageUrl: row.image_url ? String(row.image_url) : undefined,
-
-      }));
-      await syncMenuChanges(mapped);
+      const merged = mergeMenuWithOverrides(
+        data as Record<string, unknown>[]
+      );
+      await syncMenuChanges(merged);
     }
   };
+
   const formatPrice = (amount: number) =>
     new Intl.NumberFormat('es-CO', {
       style: 'currency',
@@ -467,7 +487,8 @@ if (supabase) {
               <QrCode className="h-3.5 w-3.5" />
               <span>Códigos QR</span>
             </button>
-                        <button
+
+            <button
               onClick={() => setActiveTab('TERCEROS')}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition-all ${
                 activeTab === 'TERCEROS'
@@ -490,17 +511,16 @@ if (supabase) {
               <FileSpreadsheet className="h-3.5 w-3.5" />
               <span>Informes y Facturas</span>
             </button>
-
           </nav>
         </div>
       </header>
+
       <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         {activeTab === 'CONTABILIDAD' && <AccountingDashboard />}
         {activeTab === 'INVENTARIO' && <InventoryExpensesManager />}
         {activeTab === 'PERSONAL' && <StaffAndInvoicesManager />}
         {activeTab === 'EVENTOS' && <EventsAdminManager />}
         {activeTab === 'QR' && <TableQRGenerator />}
-
         {activeTab === 'CARTA' && (
           <div className="space-y-8">
             <div className="rounded-3xl border border-gray-200 bg-white p-6 shadow-2xs">
@@ -516,6 +536,7 @@ if (supabase) {
                 </div>
 
                 <button
+                  type="button"
                   onClick={handleReloadFromCloud}
                   className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-3.5 py-2 text-xs font-bold text-gray-600 hover:bg-gray-100"
                 >
@@ -586,31 +607,31 @@ if (supabase) {
                   value={newDesc}
                   onChange={(e) => setNewDesc(e.target.value)}
                   placeholder="Descripción breve e ingredientes (opcional)..."
-                  className="rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-800 focus:border-amber-400 focus:bg-white focus:outline-none sm:col-span-2 lg:col-span-5"
+                  className="rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-xs text-gray-800 focus:border-amber-400 focus:bg-white focus:outline-none sm:col-span-2 lg:col-span-4"
                 />
-                          <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-amber-400 bg-amber-50/70 px-3.5 py-2 text-xs font-extrabold text-amber-950 hover:bg-amber-100">
-            <Camera className="h-4 w-4 text-amber-600" />
-            <span>
-              {uploadingDishPhoto
-                ? 'Subiendo foto...'
-                : newImageUrl
-                ? '✅ Foto lista'
-                : 'Subir Foto del Plato (Celular / PC)'}
-            </span>
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={async (e) => {
-                const f = e.target.files?.item(0);
-                if (f) {
-                  const url = await uploadProductPhoto(f);
-                  if (url) setNewImageUrl(url);
-                }
-              }}
-            />
-          </label>
 
+                <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-amber-400 bg-amber-50/70 px-3.5 py-2 text-xs font-extrabold text-amber-950 hover:bg-amber-100">
+                  <Camera className="h-4 w-4 text-amber-600" />
+                  <span>
+                    {uploadingDishPhoto
+                      ? 'Subiendo foto...'
+                      : newImageUrl
+                      ? '✅ Foto lista'
+                      : 'Subir Foto'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.item(0);
+                      if (f) {
+                        const url = await uploadProductPhoto(f);
+                        if (url) setNewImageUrl(url);
+                      }
+                    }}
+                  />
+                </label>
               </form>
             </div>
 
@@ -629,6 +650,7 @@ if (supabase) {
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
+                    type="button"
                     onClick={() => setSelectedCat('Todas')}
                     className={`rounded-full px-3 py-1 text-xs font-extrabold ${
                       selectedCat === 'Todas'
@@ -640,6 +662,7 @@ if (supabase) {
                   </button>
                   {MENU_CATEGORIES.map((cat) => (
                     <button
+                      type="button"
                       key={cat}
                       onClick={() => setSelectedCat(cat)}
                       className={`rounded-full px-3 py-1 text-xs font-bold ${
@@ -662,7 +685,7 @@ if (supabase) {
                       className="flex flex-wrap items-center justify-between gap-4 py-3.5"
                     >
                       {isEditing ? (
-                        <div className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-4">
+                        <div className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-5">
                           <input
                             type="text"
                             value={editName}
@@ -679,31 +702,31 @@ if (supabase) {
                             type="text"
                             value={editDesc}
                             onChange={(e) => setEditDesc(e.target.value)}
-                            
                             className="rounded-xl border border-amber-400 bg-white px-3 py-2 text-xs text-gray-800"
                           />
-                                    <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-amber-400 bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-950 hover:bg-amber-100">
-            <Upload className="h-3.5 w-3.5 text-amber-600" />
-            <span>
-              {uploadingDishPhoto
-                ? 'Subiendo...'
-                : editImageUrl
-                ? 'Cambiar Foto'
-                : 'Subir Foto'}
-            </span>
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={async (e) => {
-                const f = e.target.files?.item(0);
-                if (f) {
-                  const url = await uploadProductPhoto(f);
-                  if (url) setEditImageUrl(url);
-                }
-              }}
-            />
-          </label>
+
+                          <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-amber-400 bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-950 hover:bg-amber-100">
+                            <Upload className="h-3.5 w-3.5 text-amber-600" />
+                            <span>
+                              {uploadingDishPhoto
+                                ? 'Subiendo...'
+                                : editImageUrl
+                                ? '✅ Foto lista'
+                                : 'Subir Foto'}
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={async (e) => {
+                                const f = e.target.files?.item(0);
+                                if (f) {
+                                  const url = await uploadProductPhoto(f);
+                                  if (url) setEditImageUrl(url);
+                                }
+                              }}
+                            />
+                          </label>
 
                           <div className="flex items-center justify-end gap-2">
                             <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-gray-700">
@@ -718,12 +741,14 @@ if (supabase) {
                               <span>Disponible</span>
                             </label>
                             <button
+                              type="button"
                               onClick={() => saveEdit(item.id)}
                               className="inline-flex items-center gap-1 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-extrabold text-white"
                             >
                               <Check className="h-3.5 w-3.5" />
                             </button>
                             <button
+                              type="button"
                               onClick={() => setEditingId(null)}
                               className="rounded-xl bg-gray-200 px-3 py-2 text-xs font-bold text-gray-700"
                             >
@@ -733,23 +758,37 @@ if (supabase) {
                         </div>
                       ) : (
                         <>
-                          <div className="max-w-xl">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-extrabold text-gray-900">
-                                {item.name}
-                              </span>
-                              <span className="rounded-md bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-600">
-                                {item.category}
-                              </span>
-                              {item.available === false && (
-                                <span className="rounded-md bg-red-100 px-2 py-0.5 text-[10px] font-extrabold text-red-700">
-                                  AGOTADO
+                          <div className="flex max-w-xl items-center gap-3">
+                            {item.imageUrl ? (
+                              <img
+                                src={item.imageUrl}
+                                alt={item.name}
+                                className="h-12 w-12 shrink-0 rounded-xl border border-gray-200 object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-dashed border-gray-200 bg-gray-50 text-[10px] font-bold text-gray-400">
+                                Sin foto
+                              </div>
+                            )}
+
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-extrabold text-gray-900">
+                                  {item.name}
                                 </span>
-                              )}
+                                <span className="rounded-md bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-600">
+                                  {item.category}
+                                </span>
+                                {item.available === false && (
+                                  <span className="rounded-md bg-red-100 px-2 py-0.5 text-[10px] font-extrabold text-red-700">
+                                    AGOTADO
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-xs text-gray-500">
+                                {item.description}
+                              </p>
                             </div>
-                            <p className="mt-0.5 text-xs text-gray-500">
-                              {item.description}
-                            </p>
                           </div>
 
                           <div className="flex items-center gap-3">
@@ -758,14 +797,16 @@ if (supabase) {
                             </span>
 
                             <button
+                              type="button"
                               onClick={() => startEditing(item)}
                               className="rounded-xl border border-gray-200 bg-gray-50 p-2 text-gray-600 hover:border-amber-400 hover:bg-amber-50 hover:text-gray-900"
-                              title="Editar precio o disponibilidad"
+                              title="Editar foto, precio o disponibilidad"
                             >
                               <Pencil className="h-4 w-4" />
                             </button>
 
                             <button
+                              type="button"
                               onClick={() => handleDeleteDish(item.id)}
                               className="rounded-xl border border-red-100 bg-red-50/70 p-2 text-red-600 hover:bg-red-600 hover:text-white"
                               title="Eliminar producto"
@@ -782,9 +823,9 @@ if (supabase) {
             </div>
           </div>
         )}
-                {activeTab === 'TERCEROS' && <AdminTerceros />}
-        {activeTab === 'INFORMES' && <AdminInformes />}
 
+        {activeTab === 'TERCEROS' && <AdminTerceros />}
+        {activeTab === 'INFORMES' && <AdminInformes />}
       </main>
     </div>
   );

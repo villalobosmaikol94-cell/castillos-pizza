@@ -95,7 +95,7 @@ export default function SpotsMap({ onSelectSpotForOrder }: SpotsMapProps) {
         .neq('status', 'COBRADO')
         .order('created_at', { ascending: false }),
       supabase
-        .from('menu_items')
+        .from('menu_overrides')
         .select('*')
         .order('name', { ascending: true }),
     ]);

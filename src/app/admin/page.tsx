@@ -117,7 +117,7 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
     const loadMenu = async () => {
       if (supabase) {
         const { data, error: fetchError } = await supabase
-          .from('menu_items')
+          .from('menu_overrides')
           .select('*')
           .order('created_at', { ascending: true });
 
@@ -168,10 +168,12 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
       category: newCategory,
       station: newStation,
       available: true,
+      imageUrl: newImageUrl || undefined,
+
     };
 
     if (supabase) {
-      await supabase.from('menu_items').insert([
+      await supabase.from('menu_overrides').insert([
         {
           id: newItem.id,
           name: newItem.name,
@@ -180,6 +182,8 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
           category: newItem.category,
           station: newItem.station,
           available: true,
+          image_url: newImageUrl || null,
+
         },
       ]);
     }
@@ -188,6 +192,8 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
     setNewName('');
     setNewPrice('');
     setNewDesc('');
+    setNewImageUrl('');
+
   };
 
   const startEditing = (item: Product) => {
@@ -209,7 +215,6 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
             price: Number(editPrice) || item.price,
             description: editDesc.trim(),
             available: editAvailable,
-            image_url: editImageUrl || null,
             imageUrl: editImageUrl || undefined,
           }
         : item
@@ -217,16 +222,21 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
     );
 
     if (supabase) {
-      await supabase
-        .from('menu_items')
-        .update({
-          name: editName.trim(),
-          base_price: Number(editPrice),
-          description: editDesc.trim(),
-          available: editAvailable,
-        })
-        .eq('id', id);
-    }
+  const editedProduct = updated.find((p) => p.id === id);
+  await supabase.from('menu_overrides').upsert([
+    {
+      id,
+      name: editName.trim(),
+      base_price: Number(editPrice),
+      description: editDesc.trim(),
+      category: editedProduct?.category || 'Pizza',
+      station: editedProduct?.station || 'COCINA',
+      available: editAvailable,
+      image_url: editImageUrl || null,
+    },
+  ]);
+}
+
 
     await syncMenuChanges(updated);
     setEditingId(null);
@@ -235,7 +245,7 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
   const handleDeleteDish = async (id: string) => {
     if (!confirm('¿Eliminar este producto de la carta?')) return;
     if (supabase) {
-      await supabase.from('menu_items').delete().eq('id', id);
+      await supabase.from('menu_overrides').delete().eq('id', id);
     }
     await syncMenuChanges(items.filter((i) => i.id !== id));
   };
@@ -243,7 +253,7 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
   const handleReloadFromCloud = async () => {
     if (!supabase) return;
     const { data, error: fetchError } = await supabase
-      .from('menu_items')
+      .from('menu_overrides')
       .select('*')
       .order('created_at', { ascending: true });
 

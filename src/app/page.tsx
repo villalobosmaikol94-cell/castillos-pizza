@@ -28,7 +28,7 @@ export default function HomePage() {
     const fetchCloudMenu = async () => {
       if (!supabase) return;
       const { data, error } = await supabase
-        .from('menu_items')
+        .from('menu_overrides')
         .select('*');
 
       if (!error && data && data.length > 0) {

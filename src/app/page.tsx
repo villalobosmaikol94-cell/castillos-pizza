@@ -25,31 +25,54 @@ export default function HomePage() {
       setProducts(stored);
     }
 
-    const fetchCloudMenu = async () => {
+       const fetchCloudMenu = async () => {
       if (!supabase) return;
-      const { data, error } = await supabase
-        .from('menu_overrides')
-        .select('*');
+      const { data, error } = await supabase.from('menu_overrides').select('*');
 
       if (!error && data && data.length > 0) {
-        const mapped: Product[] = data.map((row: Record<string, unknown>) => ({
-          id: String(row.id),
-          name: String(row.name),
-          description: String(row.description || ''),
-          price: Number(row.price ?? row.base_price ?? 0),
-          category: row.category as MenuCategory,
-          station: (row.station as 'COCINA' | 'BARRA') || 'COCINA',
-          popular: Boolean(row.popular),
-          available: row.available !== false,
-          imageUrl: row.image_url ? String(row.image_url) : undefined,
-          optionsTitle: row.options_title
-            ? String(row.options_title)
-            : undefined,
-          options: (row.options as Product['options']) || undefined,
-        }));
-        setProducts(mapped);
+        const overridesMap = new Map(
+          data.map((row: Record<string, unknown>) => [
+            String(row.product_id),
+            row,
+          ])
+        );
+
+        const mergedBase = MENU_PRODUCTS.map((baseItem) => {
+          const ov = overridesMap.get(baseItem.id);
+          if (!ov) return baseItem;
+          overridesMap.delete(baseItem.id);
+          const custom = (ov.custom_data as Record<string, unknown>) || {};
+          return {
+            ...baseItem,
+            name: String(custom.name || baseItem.name),
+            description: String(custom.description || baseItem.description),
+            price: Number(ov.price ?? baseItem.price),
+            available: ov.available !== false,
+            imageUrl: ov.image_url ? String(ov.image_url) : baseItem.imageUrl,
+          };
+        });
+
+        const customItems: Product[] = Array.from(overridesMap.values()).map(
+          (row: Record<string, unknown>) => {
+            const custom = (row.custom_data as Record<string, unknown>) || {};
+            return {
+              id: String(row.product_id),
+              name: String(custom.name || 'Producto'),
+              description: String(custom.description || ''),
+              price: Number(row.price ?? 0),
+              category: (custom.category as MenuCategory) || 'Pizza',
+              station: (custom.station as 'COCINA' | 'BARRA') || 'COCINA',
+              popular: Boolean(custom.popular),
+              available: row.available !== false,
+              imageUrl: row.image_url ? String(row.image_url) : undefined,
+            };
+          }
+        );
+
+        setProducts([...customItems, ...mergedBase]);
       }
     };
+
 
     fetchCloudMenu();
 

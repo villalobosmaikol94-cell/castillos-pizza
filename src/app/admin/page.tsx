@@ -221,21 +221,29 @@ const uploadProductPhoto = async (file: File): Promise<string | null> => {
         
     );
 
-    if (supabase) {
+if (supabase) {
   const editedProduct = updated.find((p) => p.id === id);
-  await supabase.from('menu_overrides').upsert([
-    {
-      id,
-      name: editName.trim(),
-      base_price: Number(editPrice),
-      description: editDesc.trim(),
-      category: editedProduct?.category || 'Pizza',
-      station: editedProduct?.station || 'COCINA',
-      available: editAvailable,
-      image_url: editImageUrl || null,
-    },
-  ]);
+  const { error } = await supabase.from('menu_overrides').upsert(
+    [
+      {
+        product_id: id,
+        price: Number(editPrice),
+        available: editAvailable,
+        image_url: editImageUrl || null,
+        custom_data: {
+          name: editName.trim(),
+          description: editDesc.trim(),
+          category: editedProduct?.category || 'Pizza',
+          station: editedProduct?.station || 'COCINA',
+          popular: Boolean(editedProduct?.popular),
+        },
+      },
+    ],
+    { onConflict: 'product_id' }
+  );
+  if (error) alert(`Error al guardar en nube: ${error.message}`);
 }
+
 
 
     await syncMenuChanges(updated);
